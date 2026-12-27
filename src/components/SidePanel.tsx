@@ -14,7 +14,7 @@ import {
 } from '../lib/pdf'
 import { save } from '../lib/saveStatus'
 import { noteChange } from '../lib/settings'
-import { drawPaper, sheetH, sheetW, type SheetInfo } from '../lib/sheets'
+import { drawPaper, usedSpace, type SheetInfo } from '../lib/sheets'
 import { findInWords } from '../lib/text'
 import {
   pdfSheetId,
@@ -133,6 +133,9 @@ function Pages({ sheets, pdf, store, currentId, bookmarks, onGo }: Props) {
 function Thumb({ sheet, pdf, store }: { sheet: SheetInfo; pdf: PDFDocumentProxy; store: AnnotStore }) {
   const ref = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
+  // Only space that has notes in it is shown, so that the page stays large enough to recognise.
+  const [{ left, right }] = useState(() => usedSpace(sheet, store.sheet(sheet.id)))
+  const width = left + sheet.w + right
   useEffect(() => {
     const io = new IntersectionObserver((e) => setNear(e.some((x) => x.isIntersecting)), {
       rootMargin: '300px',
@@ -143,7 +146,7 @@ function Thumb({ sheet, pdf, store }: { sheet: SheetInfo; pdf: PDFDocumentProxy;
   useEffect(() => {
     if (!near) return
     const host = ref.current!
-    const scale = 240 / sheetW(sheet)
+    const scale = 240 / width
     let gone = false
     let shown: HTMLCanvasElement | null = null
     const job = sheet.kind === 'pdf' ? renderPage(pdf, sheet.pageIndex!, scale, undefined, () => 2) : null
@@ -151,14 +154,14 @@ function Thumb({ sheet, pdf, store }: { sheet: SheetInfo; pdf: PDFDocumentProxy;
       const page = job ? await job.promise.catch(() => null) : null
       if (gone || (job && !page)) return releaseCanvas(page)
       const c = document.createElement('canvas')
-      c.width = Math.round(sheetW(sheet) * scale)
-      c.height = Math.round(sheetH(sheet) * scale)
+      c.width = Math.round(width * scale)
+      c.height = Math.round(sheet.h * scale)
       const ctx = c.getContext('2d')!
       ctx.fillStyle = '#fff'
       ctx.fillRect(0, 0, c.width, c.height)
-      if (page) ctx.drawImage(page, 0, 0)
+      if (page) ctx.drawImage(page, Math.round(left * scale), 0)
       releaseCanvas(page)
-      ctx.setTransform(scale, 0, 0, scale, 0, 0)
+      ctx.setTransform(scale, 0, 0, scale, left * scale, 0)
       if (sheet.kind === 'note') drawPaper(ctx, sheet.paper, sheet.w, sheet.h)
       drawAnnots(ctx, store.sheet(sheet.id))
       host.replaceChildren(c)
@@ -170,10 +173,8 @@ function Thumb({ sheet, pdf, store }: { sheet: SheetInfo; pdf: PDFDocumentProxy;
       shown?.remove()
       releaseCanvas(shown)
     }
-  }, [near, sheet, pdf, store])
-  return (
-    <div ref={ref} className="thumb-page" style={{ aspectRatio: `${sheetW(sheet)} / ${sheetH(sheet)}` }} />
-  )
+  }, [near, sheet, pdf, store, left, width])
+  return <div ref={ref} className="thumb-page" style={{ aspectRatio: `${width} / ${sheet.h}` }} />
 }
 
 function Contents({ pdf, bookmarks, sheets, onGo }: Props) {

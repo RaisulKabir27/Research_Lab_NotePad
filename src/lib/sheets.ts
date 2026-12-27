@@ -1,4 +1,5 @@
-import type { DocRec, NotePaper, NoteSheetRec, SheetId } from './types'
+import { annotBounds } from './ink'
+import type { Annot, DocRec, NotePaper, NoteSheetRec, Rect, SheetId, SpaceSide } from './types'
 import { pdfSheetId } from './types'
 
 /** One page in a scrolling view: a PDF page, an inserted note page, or a snippet's surface. */
@@ -9,17 +10,46 @@ export interface SheetInfo {
   /** Size of the paper itself. */
   w: number
   h: number
-  /** Extra writing space beside and below the paper. */
+  /** Extra writing space to the left, to the right and below. The paper itself still starts at 0, 0. */
+  ml: number
   mr: number
   mb: number
   paper: NotePaper
   label: string
 }
 
-export const sheetW = (s: SheetInfo) => s.w + s.mr
+export const sheetW = (s: SheetInfo) => s.ml + s.w + s.mr
 export const sheetH = (s: SheetInfo) => s.h + s.mb
+/** Everything that can be written on, in page coordinates. The left space has negative x. */
+export const sheetBounds = (s: SheetInfo): Rect => [-s.ml, 0, sheetW(s), sheetH(s)]
 
-export function buildSheets(doc: DocRec, notes: NoteSheetRec[]): SheetInfo[] {
+export interface Space {
+  left: number
+  right: number
+}
+
+/** Room that the marks on a page take up beside the paper. */
+export function usedSpace(sheet: Pick<SheetInfo, 'w'>, annots: Annot[]): Space {
+  let left = 0
+  let right = 0
+  for (const a of annots) {
+    const [x, , w] = annotBounds(a)
+    if (x < -2) left = Math.max(left, 8 - x)
+    if (x + w > sheet.w + 2) right = Math.max(right, x + w + 8 - sheet.w)
+  }
+  return { left: Math.ceil(left), right: Math.ceil(right) }
+}
+
+/**
+ * The pages of a paper in reading order. Notes written beside a page are never hidden: such a page
+ * keeps the space they need, even when writing space is turned off or made narrower.
+ */
+export function buildSheets(
+  doc: Pick<DocRec, 'pageSizes'>,
+  notes: NoteSheetRec[],
+  space: { side: SpaceSide; width: number } = { side: 'none', width: 0 },
+  marks: (id: SheetId) => Annot[] = () => [],
+): SheetInfo[] {
   const after = new Map<number, NoteSheetRec[]>()
   for (const n of notes) if (!n.deleted) after.set(n.afterPage, [...(after.get(n.afterPage) ?? []), n])
   for (const list of after.values()) list.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
@@ -32,6 +62,7 @@ export function buildSheets(doc: DocRec, notes: NoteSheetRec[]): SheetInfo[] {
         pageIndex: null,
         w: n.w,
         h: n.h,
+        ml: 0,
         mr: 0,
         mb: 0,
         paper: n.paper,
@@ -39,14 +70,18 @@ export function buildSheets(doc: DocRec, notes: NoteSheetRec[]): SheetInfo[] {
       })
   }
   pushNotes(-1)
+  const wide = (on: boolean, w: number) => (on ? Math.round(w * space.width) : 0)
   doc.pageSizes.forEach(([w, h], i) => {
+    const id = pdfSheetId(i)
+    const used = usedSpace({ w }, marks(id))
     out.push({
-      id: pdfSheetId(i),
+      id,
       kind: 'pdf',
       pageIndex: i,
       w,
       h,
-      mr: Math.round(w * doc.margin),
+      ml: Math.max(used.left, wide(space.side === 'both' || space.side === 'left', w)),
+      mr: Math.max(used.right, wide(space.side === 'both' || space.side === 'right', w)),
       mb: 0,
       paper: 'blank',
       label: String(i + 1),

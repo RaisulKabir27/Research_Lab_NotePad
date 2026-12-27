@@ -39,7 +39,7 @@ People who have the app open see "A new version of ResearchLab is ready". Updati
 
 ## Known limitations
 
-- **Not yet tested on a real iPad or with a real Apple Pencil.** See the [test report](TEST_REPORT.md) and the [checklist](docs/IPAD_CHECKLIST.md).
+- **Real-device testing has only begun.** The app is in use on an iPad Air (M4), but the [checklist](docs/IPAD_CHECKLIST.md) has not been completed. See the [test report](TEST_REPORT.md).
 - ResearchLab cannot read answers out of Claude or ChatGPT, or put a question into an open chat by itself. No website can. You drag, share or paste, and paste the answer back.
 - Websites do not receive the Pencil's double tap or squeeze, so those cannot switch tools.
 - Marks in an exported PDF are fixed in place. The editable version stays in ResearchLab and in backups.

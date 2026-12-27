@@ -85,7 +85,7 @@ function smoothLine(pts: number[]): PathCmd[] {
   return cmds
 }
 
-const rectPath = ([x, y, w, h]: Rect): PathCmd[] => [
+export const rectPath = ([x, y, w, h]: Rect): PathCmd[] => [
   ['M', x, y],
   ['L', x + w, y],
   ['L', x + w, y + h],

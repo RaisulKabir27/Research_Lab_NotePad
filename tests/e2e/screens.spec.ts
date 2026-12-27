@@ -98,10 +98,10 @@ test('guide', async ({ page }) => {
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.waitForTimeout(150)
   await shot('menu')
-  await page.getByRole('switch', { name: /Writing margin/ }).click()
   await page.keyboard.press('Escape')
   await page.waitForTimeout(400)
-  await write(pen, page, 'p0', 918, 640, 150, 1.6)
+  await write(pen, page, 'p0', 612, 660, 150, 1.6)
+  await write(pen, page, 'p0', 612, -260, 300, 1.6)
   await page.getByRole('button', { name: 'Pages, bookmarks and notes' }).click()
   await page.waitForTimeout(700)
   await shot('margin')
@@ -124,7 +124,7 @@ test('guide', async ({ page }) => {
         [60, 140],
         [560, 310],
       ],
-      918,
+      612,
     ),
   )
   await page.waitForTimeout(150)

@@ -12,7 +12,10 @@ export const pageIndexOf = (sheetId: SheetId): number | null => {
 export const SNIPPET_SHEET: SheetId = 'snippet'
 
 export type ReadingStatus = 'to-read' | 'reading' | 'reviewed'
-export type ZoomMode = 'paper' | 'sheet' | 'page' | 'custom'
+/** paper: the page fills the window. sheet: the page and its writing space do. auto: whichever suits the window. */
+export type ZoomMode = 'auto' | 'paper' | 'sheet' | 'page' | 'custom'
+/** Where a paper has blank writing space beside its pages. */
+export type SpaceSide = 'both' | 'left' | 'right' | 'none'
 
 export interface ReadingPosition {
   sheetId: SheetId
@@ -40,8 +43,8 @@ export interface DocRec {
   status: ReadingStatus | null
   important: boolean
   takeaway: string
-  /** Extra writing space to the right of each page, as a share of page width. 0 is off. */
-  margin: number
+  /** Not set until the paper is first opened in version 1.1 or later. */
+  space?: SpaceSide
   position: ReadingPosition | null
   /** In "Recently deleted" since this time. */
   trashedAt: number | null

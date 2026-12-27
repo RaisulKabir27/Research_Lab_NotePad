@@ -2,7 +2,7 @@ import { db } from './db'
 import { DEFAULT_PRESETS, type Preset } from './prompts'
 import { save } from './saveStatus'
 import { createStore, useStore } from './store'
-import type { AiTarget, NotePaper } from './types'
+import type { AiTarget, NotePaper, SpaceSide } from './types'
 
 export type DrawTool = 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'text'
 export interface ToolStyle {
@@ -24,6 +24,8 @@ export interface Settings {
   presetsUpdatedAt: number
   defaultPreset: string
   notePaper: NotePaper
+  /** Writing space for papers opened for the first time, and its width as a share of the page. */
+  defaultSpace: SpaceSide
   marginWidth: number
   lastBackupAt: number | null
   changesSinceBackup: boolean
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   presetsUpdatedAt: 0,
   defaultPreset: 'question',
   notePaper: 'ruled',
+  defaultSpace: 'both',
   marginWidth: 0.5,
   lastBackupAt: null,
   changesSinceBackup: false,

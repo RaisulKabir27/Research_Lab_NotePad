@@ -28,6 +28,17 @@ export const rectsOverlap = (a: Rect, b: Rect) =>
 export const rectContains = (r: Rect, x: number, y: number, pad = 0) =>
   x >= r[0] - pad && x <= r[0] + r[2] + pad && y >= r[1] - pad && y <= r[1] + r[3] + pad
 
+export function intersect(a: Rect, b: Rect): Rect {
+  const x = Math.max(a[0], b[0])
+  const y = Math.max(a[1], b[1])
+  return [
+    x,
+    y,
+    Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - x),
+    Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - y),
+  ]
+}
+
 export function clampRect(r: Rect, w: number, h: number): Rect {
   const x1 = clamp(r[0], 0, w)
   const y1 = clamp(r[1], 0, h)

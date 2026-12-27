@@ -197,25 +197,24 @@ test('rotated and cropped pages export with marks in the right place', async ({ 
   }
 })
 
-test('margin notes and note pages are exported; ranges and marked pages too', async ({ page }) => {
+test('notes beside the page and note pages are exported; ranges and marked pages too', async ({ page }) => {
   await openLibrary(page)
   await importPaper(page)
   const pen = await Pencil.of(page)
-  await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('switch', { name: /Writing margin/ }).click()
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(250)
   await pick(page, 'pen', 'Blue')
   await pen.draw(
-    await at(
-      page,
-      'p0',
-      [
-        [650, 100],
-        [850, 100],
-      ],
-      918,
-    ),
+    await at(page, 'p0', [
+      [-250, 100],
+      [-50, 100],
+    ]),
+    20,
+  )
+  await pick(page, 'pen', 'Red')
+  await pen.draw(
+    await at(page, 'p0', [
+      [660, 100],
+      [860, 100],
+    ]),
     20,
   )
   await page.getByRole('button', { name: 'More', exact: true }).click()
@@ -223,6 +222,7 @@ test('margin notes and note pages are exported; ranges and marked pages too', as
   await page.getByRole('button', { name: 'Add page' }).click()
   await page.waitForTimeout(400)
   const id = (await page.locator('.sheet-note').getAttribute('data-sheet'))!
+  await pick(page, 'pen', 'Blue')
   await pen.draw(
     await at(page, id, [
       [100, 110],
@@ -235,11 +235,15 @@ test('margin notes and note pages are exported; ranges and marked pages too', as
   const all = await exportPdf(page)
   expect(pageCount(all)).toBe(5)
   const first = renderPdf(all, 1)
-  expect((first.width * 72) / DPI).toBeCloseTo(918, 0)
+  expect((first.width * 72) / DPI).toBeCloseTo(612 * 2, 0)
   const isBlue = ([r, , b]: number[]) => b! - r! > 100
-  expect(isBlue(pixel(first, [750, 100]))).toBe(true)
+  // The page now starts 306 points in.
+  expect(isBlue(pixel(first, [306 - 150, 100]))).toBe(true)
+  const [r, g] = pixel(first, [306 + 760, 100])
+  expect(r - g).toBeGreaterThan(100)
   expect(isBlue(pixel(renderPdf(all, 2), [200, 110]))).toBe(true)
-  // The second page has no margin notes, but the margin is on, so it keeps its writing space.
+  // Pages without notes beside them keep their own size.
+  expect((renderPdf(all, 3).width * 72) / DPI).toBeCloseTo(612, 0)
   expect(pdfText(all)).toContain('Pipeline and cost model')
 
   const marked = await exportPdf(page, () =>

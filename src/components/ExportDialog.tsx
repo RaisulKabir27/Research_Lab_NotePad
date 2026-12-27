@@ -4,7 +4,7 @@ import type { AnnotStore } from '../lib/annotStore'
 import { canvasBlob, renderRegion } from '../lib/crop'
 import { db } from '../lib/db'
 import type { PageChoice } from '../lib/exportPdf'
-import { annotBounds, drawAnnots } from '../lib/ink'
+import { drawAnnots } from '../lib/ink'
 import type { PDFDocumentProxy } from '../lib/pdf'
 import { whenSaved } from '../lib/saveStatus'
 import { canShareFile, downloadFile, safeFileName, shareFile } from '../lib/share'
@@ -78,12 +78,12 @@ export function ExportDialog(p: {
           ? await lib.exportAsPictures(
               chosen,
               async (sheet) => {
-                const margin = lib.usedMargin(sheet, marks(sheet.id))
-                const w = sheet.w + margin
+                const { left, right } = lib.exportSpace(sheet, marks(sheet.id))
+                const w = left + sheet.w + right
                 const res = Math.min(2.4, 3000 / Math.max(w, sheet.h))
-                const canvas = await renderRegion(pdf, sheet, [0, 0, w, sheet.h], res)
+                const canvas = await renderRegion(pdf, sheet, [-left, 0, w, sheet.h], res)
                 const ctx = canvas.getContext('2d')!
-                ctx.setTransform(res, 0, 0, res, 0, 0)
+                ctx.setTransform(res, 0, 0, res, left * res, 0)
                 drawAnnots(ctx, marks(sheet.id))
                 const jpeg = await (await canvasBlob(canvas, 'image/jpeg', 0.88)).arrayBuffer()
                 canvas.width = canvas.height = 0
@@ -114,10 +114,6 @@ export function ExportDialog(p: {
     }
   }
 
-  const outside = sheets.some(
-    (s) => s.kind === 'pdf' && s.mr === 0 && marks(s.id).some((a) => annotBounds(a)[0] > s.w),
-  )
-
   return (
     <Dialog title="Export" onClose={p.onClose}>
       <Segmented<What>
@@ -137,10 +133,9 @@ export function ExportDialog(p: {
         <>
           <p>
             {markCount
-              ? 'Makes a new PDF with your marks, margin notes and note pages drawn on it. The text of the paper can still be searched and copied.'
+              ? 'Makes a new PDF with your marks, the notes beside the pages and your note pages drawn on it. The text of the paper can still be searched and copied.'
               : 'You have not marked this paper yet, so the new PDF will look like the original.'}{' '}
             Marks in the exported file are fixed in place. You can keep editing them here.
-            {outside && ' Notes in the hidden margin are included.'}
           </p>
           <Segmented
             label="Pages"

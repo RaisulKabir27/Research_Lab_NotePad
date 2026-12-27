@@ -62,9 +62,10 @@ test('pencil strokes land where the pencil was, at any zoom, and survive a resta
   expect(m!.pts![0]).toBeCloseTo(100, 0)
   expect(m!.pts![1]).toBeCloseTo(110, 0)
   const isRed = async () => {
-    const [p] = await at(page, 'p0', [[200, 110]])
-    const [r, g, b] = await colorAt(page, p!, 1)
-    return r! > 180 && g! < 90 && b! < 90
+    const [p] = (await at(page, 'p0', [[200, 110]])) as [Pt]
+    const [r, g, b] = await colorAt(page, p, 1)
+    // At a small zoom the line is about one pixel thick and its edges are soft.
+    return r > 180 && r - g > 80 && r - b > 80
   }
   expect(await isRed()).toBe(true)
 
@@ -404,27 +405,188 @@ test('typed notes can be added, edited and removed', async ({ page }) => {
   expect(await marks(page)).toHaveLength(0)
 })
 
-test('writing margin and note pages', async ({ page }) => {
+test('every page opens with space to write on the left and the right', async ({ page }) => {
   const pen = await Pencil.of(page)
-  await page.getByRole('button', { name: 'More', exact: true }).click()
-  await page.getByRole('switch', { name: /Writing margin/ }).click()
-  await page.keyboard.press('Escape')
-  await expect(sheet(page, 'p0').locator('.sheet-margin')).toBeVisible()
+  const p0 = sheet(page, 'p0')
+  const [whole, paper] = [(await p0.boundingBox())!, (await p0.locator('.sheet-page').boundingBox())!]
+  // Both spaces are on screen at once, each half as wide as the page.
+  expect(whole.x).toBeGreaterThanOrEqual(0)
+  expect(whole.x + whole.width).toBeLessThanOrEqual(1180)
+  expect(paper.x - whole.x).toBeCloseTo(paper.width / 2, -1)
+  expect(whole.x + whole.width - paper.x - paper.width).toBeCloseTo(paper.width / 2, -1)
+
   await tool(page, 'pen').click()
   await pen.draw(
-    await at(
-      page,
-      'p0',
-      [
-        [650, 100],
-        [850, 160],
-      ],
-      918,
-    ),
+    await at(page, 'p0', [
+      [-250, 100],
+      [-60, 140],
+    ]),
+  )
+  await pen.draw(
+    await at(page, 'p0', [
+      [660, 100],
+      [880, 140],
+    ]),
+  )
+  // An arrow may start on the page and end beside it.
+  await tool(page, 'shapes').click()
+  await page.getByRole('button', { name: 'Arrow', exact: true }).click()
+  await pen.draw(
+    await at(page, 'p0', [
+      [90, 300],
+      [-80, 330],
+    ]),
+  )
+  await tool(page, 'text').click()
+  const [t] = (await at(page, 'p0', [[-280, 400]])) as [Pt]
+  await pen.draw([t, t])
+  await page.getByLabel('Typed note').fill('How does git work?')
+  await page.getByRole('button', { name: 'Undo' }).focus()
+  await saved(page)
+  const all = await marks(page)
+  expect(all).toHaveLength(4)
+  const xs = all.filter((m) => m.type === 'pen').map((m) => m.pts![0]!)
+  expect(Math.min(...xs)).toBeCloseTo(-250, 0)
+  expect(Math.max(...xs)).toBeCloseTo(660, 0)
+  const text = all.find((m) => m.type === 'text')!
+  expect(text.x! + text.w!).toBeLessThanOrEqual(0)
+
+  await page.reload()
+  await expect(p0.locator('[data-drawn="1"]')).toBeVisible()
+  await page.waitForTimeout(300)
+  const [l, r] = (await at(page, 'p0', [
+    [-155, 120],
+    [770, 120],
+  ])) as [Pt, Pt]
+  for (const p of [l, r]) {
+    const [red, , blue] = await colorAt(page, p, 3)
+    expect(blue - red).toBeGreaterThan(60)
+  }
+  await page.screenshot({ path: 'test-results/space.png' })
+})
+
+test('a paper marked up in version 1.0 gets the space, and its marks do not move', async ({ page }) => {
+  const pen = await Pencil.of(page)
+  await tool(page, 'pen').click()
+  await pen.draw(
+    await at(page, 'p0', [
+      [100, 110],
+      [300, 110],
+    ]),
+    20,
   )
   await saved(page)
-  expect((await marks(page))[0]!.pts![0]).toBeGreaterThan(612)
+  const before = await marks(page)
+  await page.getByRole('button', { name: 'Library' }).click()
+  // Put the record back to what version 1.0 wrote.
+  await page.evaluate(async () => {
+    const open = indexedDB.open('researchlab')
+    await new Promise((r) => (open.onsuccess = r))
+    const store = open.result.transaction('docs', 'readwrite').objectStore('docs')
+    const all = store.getAll()
+    await new Promise((r) => (all.onsuccess = r))
+    const d = all.result[0] as Record<string, unknown>
+    delete d.space
+    d.margin = 0
+    d.position = { sheetId: 'p0', offset: 0, zoomMode: 'paper', zoom: 1, at: Date.now() }
+    await new Promise((r) => (store.put(d).onsuccess = r))
+    open.result.close()
+  })
+  await page.reload()
+  await page.locator('.paper-open').click()
+  await expect(sheet(page, 'p0').locator('[data-drawn="1"]')).toBeVisible()
+  await expect(sheet(page, 'p0').locator('.sheet-margin')).toHaveCount(2)
+  expect((await sheet(page, 'p0').boundingBox())!.width).toBeLessThan(1180)
+  await page.waitForTimeout(300)
+  expect((await marks(page)).map((m) => m.pts)).toEqual(before.map((m) => m.pts))
+  const [p] = (await at(page, 'p0', [[200, 110]])) as [Pt]
+  const [r, , b] = await colorAt(page, p, 1)
+  expect(b - r).toBeGreaterThan(100)
+})
 
+test('in half screen the page fills the window, and the space is a swipe or one tap away', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 585, height: 820 })
+  await page.waitForTimeout(300)
+  const paper = sheet(page, 'p0').locator('.sheet-page')
+  const box = (await paper.boundingBox())!
+  expect(Math.abs(box.x - 12)).toBeLessThan(1)
+  expect(box.width).toBeCloseTo(561, 0)
+  const pen = await Pencil.of(page)
+  await tool(page, 'pen').click()
+  const left = () => page.locator('.reader .scroller').evaluate((e) => e.scrollLeft)
+  const start = await left()
+  await pen.fingers([[[300, 400]], [[250, 400]], [[180, 400]], [[100, 400]], [[40, 400]]])
+  await expect.poll(left).toBeGreaterThan(start + 100)
+  await pen.fingers([[[100, 400]], [[200, 400]], [[350, 400]], [[500, 400]]])
+  await pen.fingers([[[100, 400]], [[200, 400]], [[350, 400]], [[500, 400]]])
+  await expect.poll(left).toBeLessThan(start - 50)
+  expect(await marks(page)).toHaveLength(0)
+  await page.getByRole('button', { name: 'Show writing space' }).click()
+  await expect.poll(async () => (await sheet(page, 'p0').boundingBox())!.width).toBeLessThan(585)
+  await page.getByRole('button', { name: 'Fit page width' }).click()
+  await expect.poll(async () => Math.round((await paper.boundingBox())!.width)).toBe(561)
+  expect(Math.abs((await paper.boundingBox())!.x - 12)).toBeLessThan(1)
+})
+
+test('writing space can be moved or turned off, but pages with notes keep it', async ({ page }) => {
+  const pen = await Pencil.of(page)
+  const spaces = (id: string) => sheet(page, id).locator('.sheet-margin')
+  await tool(page, 'pen').click()
+  await pen.draw(
+    await at(page, 'p0', [
+      [-200, 100],
+      [-60, 140],
+    ]),
+  )
+  await saved(page)
+  const choose = async (name: string) => {
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('radio', { name, exact: true }).click()
+    await page.keyboard.press('Escape')
+  }
+  await choose('Off')
+  await expect(spaces('p1')).toHaveCount(0)
+  await expect(sheet(page, 'p0').locator('.sheet-margin-left')).toHaveCount(1)
+  await expect(sheet(page, 'p0').locator('.sheet-margin-right')).toHaveCount(0)
+  await choose('Right')
+  await expect(sheet(page, 'p1').locator('.sheet-margin-right')).toHaveCount(1)
+  await expect(sheet(page, 'p1').locator('.sheet-margin-left')).toHaveCount(0)
+  await page.reload()
+  await expect(sheet(page, 'p1').locator('.sheet-margin-right')).toHaveCount(1)
+})
+
+test('messages are small, and the pencil works while one is showing', async ({ page }) => {
+  const pen = await Pencil.of(page)
+  await tool(page, 'words').click()
+  await page.waitForTimeout(300)
+  await pen.draw(
+    await at(page, 'p0', [
+      [80, 157],
+      [135, 157],
+    ]),
+  )
+  await page.getByRole('button', { name: 'Copy text' }).click()
+  const message = page.locator('.toast', { hasText: 'Text copied.' })
+  const box = (await message.boundingBox())!
+  expect(box.height).toBeLessThan(70)
+  expect(box.y).toBeGreaterThan(50)
+  expect(box.y + box.height).toBeLessThan(200)
+  await tool(page, 'pen').click()
+  const y = box.y + box.height / 2
+  await pen.draw([
+    [box.x - 40, y],
+    [box.x + box.width + 40, y],
+  ])
+  await saved(page)
+  expect(await marks(page)).toHaveLength(1)
+  await expect(message).toHaveCount(0, { timeout: 4000 })
+})
+
+test('note pages', async ({ page }) => {
+  const pen = await Pencil.of(page)
+  await tool(page, 'pen').click()
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Add a note page here' }).click()
   await page.getByRole('radio', { name: 'Grid' }).click()
@@ -440,7 +602,7 @@ test('writing margin and note pages', async ({ page }) => {
     ]),
   )
   await saved(page)
-  expect(await marks(page)).toHaveLength(2)
+  expect(await marks(page)).toHaveLength(1)
   await page.screenshot({ path: 'test-results/notes.png' })
 
   await tool(page, 'read').click()
@@ -449,7 +611,7 @@ test('writing margin and note pages', async ({ page }) => {
   await expect(page.locator('.sheet-note')).toHaveCount(0)
   await page.getByRole('button', { name: 'Undo' }).last().click()
   await expect(page.locator('.sheet-note')).toHaveCount(1)
-  expect(await marks(page)).toHaveLength(2)
+  expect(await marks(page)).toHaveLength(1)
 })
 
 test('find in the paper, contents, bookmarks, marks and links', async ({ page }) => {
@@ -545,9 +707,9 @@ test('hiding the controls leaves the page and a way back', async ({ page }) => {
 })
 
 test('the reading position is saved', async ({ page }) => {
-  await page.locator('.reader .scroller').evaluate((e) => (e.scrollTop = 1500))
+  await page.locator('.reader .scroller').evaluate((e) => (e.scrollTop = 900))
   await page.waitForTimeout(500)
   const [doc] = await stored<{ position: { sheetId: string; offset: number } }>(page, 'docs')
-  expect(doc!.position.sheetId).toMatch(/^p[01]$/)
+  expect(doc!.position.sheetId).toBe('p1')
   expect(doc!.position.offset).toBeGreaterThanOrEqual(0)
 })

@@ -7,6 +7,7 @@ import {
   Ellipsis,
   FileDown,
   FileText,
+  FoldHorizontal,
   HardDriveDownload,
   Highlighter,
   Info,
@@ -23,6 +24,7 @@ import {
   Trash2,
   Underline,
   Undo2,
+  UnfoldHorizontal,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -45,7 +47,7 @@ import type { Tool, WordSelection } from '../lib/pointer'
 import { save } from '../lib/saveStatus'
 import { noteChange, settings, updateSettings, useSettings } from '../lib/settings'
 import { copyImage, copyText } from '../lib/share'
-import { buildSheets, sheetW, type SheetInfo } from '../lib/sheets'
+import { buildSheets, type SheetInfo } from '../lib/sheets'
 import { putSnippet } from '../lib/snippets'
 import { joinWords, lineRects } from '../lib/text'
 import {
@@ -59,6 +61,7 @@ import {
   type Rect,
   type SheetId,
   type SnippetRec,
+  type SpaceSide,
   type TextMarkAnnot,
   type ZoomMode,
 } from '../lib/types'
@@ -78,7 +81,6 @@ import {
   MenuItem,
   Popover,
   Segmented,
-  Switch,
   toast,
   useLive,
   useMedia,
@@ -100,6 +102,9 @@ interface Place {
 }
 
 const EMPTY_NOTES: NoteSheetRec[] = []
+
+/** In a wide window "auto" shows the space, and still fits the page when the window gets narrow later. */
+const showSpace = (): ZoomMode => (window.innerWidth >= 780 ? 'auto' : 'sheet')
 
 export function Reader({
   docId,
@@ -141,7 +146,11 @@ export function Reader({
         setPdf(opened)
         void patchDoc(
           docId,
-          { openedAt: Date.now(), ...(doc.status === 'to-read' ? { status: 'reading' as const } : {}) },
+          {
+            openedAt: Date.now(),
+            space: doc.space ?? settings.get().defaultSpace,
+            ...(doc.status === 'to-read' ? { status: 'reading' as const } : {}),
+          },
           doc.status === 'to-read',
         ).catch(() => undefined)
         void indexText(doc, opened, () => gone)
@@ -243,10 +252,11 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
   const scroller = useRef<ScrollerHandle>(null)
   const [tool, setTool] = useState<Tool>('read')
   const [zoom, setZoom] = useState<{ mode: ZoomMode; zoom: number }>({
-    mode: first.position?.zoomMode ?? 'paper',
+    // A paper last opened before there was writing space on both sides starts by showing it.
+    mode: first.space === undefined ? 'auto' : (first.position?.zoomMode ?? 'auto'),
     zoom: first.position?.zoom ?? 1,
   })
-  const [scale, setScale] = useState(1)
+  const [{ scale, fit }, setScale] = useState<{ scale: number; fit: ZoomMode }>({ scale: 1, fit: 'paper' })
   const [here, setHere] = useState<{ sheetId: SheetId; offset: number } | null>(
     startAt !== null ? { sheetId: pdfSheetId(startAt), offset: 0 } : first.position,
   )
@@ -270,10 +280,13 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
   const dockPanel = useMedia('(min-width: 1000px)')
 
   const pageSizes = first.pageSizes
-  const margin = doc.margin
+  const space = doc.space ?? s.defaultSpace
   const sheets = useMemo(
-    () => buildSheets({ ...first, pageSizes, margin }, notes ?? EMPTY_NOTES),
-    [first, pageSizes, margin, notes],
+    () =>
+      buildSheets({ pageSizes }, notes ?? EMPTY_NOTES, { side: space, width: s.marginWidth }, (id) =>
+        store.sheet(id),
+      ),
+    [pageSizes, notes, space, s.marginWidth, store],
   )
   const sheetById = useMemo(() => new Map(sheets.map((x) => [x.id, x])), [sheets])
   const current = (here && sheetById.get(here.sheetId)) ?? sheets[0]!
@@ -415,12 +428,12 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
         }
         const sheetEl = layer.closest<HTMLElement>('[data-sheet]')!
         const sheetId = sheetEl.dataset.sheet!
-        const box = sheetEl.getBoundingClientRect()
+        const box = sheetEl.querySelector('.sheet-page')!.getBoundingClientRect()
         const page = pageIndexOf(sheetId)
         if (page === null) return
         const info = sheetById.get(sheetId)
         if (!info) return
-        const px = box.width / sheetW(info)
+        const px = box.width / info.w
         const boxes = [...sel.getRangeAt(0).getClientRects()]
           .filter((r) => r.width > 1 && r.height > 1)
           .map((r): Rect => [(r.left - box.left) / px, (r.top - box.top) / px, r.width / px, r.height / px])
@@ -555,7 +568,7 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
     }
   }
 
-  // --- Note pages, bookmarks, margin ---------------------------------------
+  // --- Note pages, bookmarks, writing space ---------------------------------------
 
   const addNotePage = async (paper: NotePaper) => {
     updateSettings({ notePaper: paper })
@@ -620,17 +633,9 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
       .then(noteChange)
       .catch(() => undefined)
   }
-  const setMargin = (on: boolean) => {
-    void patchDoc(docId, { margin: on ? settings.get().marginWidth : 0 }).catch(() => undefined)
-    setZoom({ mode: on ? 'sheet' : 'paper', zoom: 1 })
-    if (
-      !on &&
-      store.all().some((a) => {
-        const sh = sheetById.get(a.sheetId)
-        return sh?.kind === 'pdf' && annotBounds(a)[0] > sh.w
-      })
-    )
-      toast('Your margin notes are kept. They come back when you turn the margin on.')
+  const setSpace = (side: SpaceSide) => {
+    void patchDoc(docId, { space: side }).catch(() => undefined)
+    setZoom({ mode: side === 'none' ? 'paper' : showSpace(), zoom: 1 })
   }
 
   const exit = async () => {
@@ -663,11 +668,19 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
           />
           <ZoomMenu
             scale={scale}
-            mode={zoom.mode}
-            hasMargin={margin > 0}
+            mode={fit}
+            hasSpace={space !== 'none'}
             onBy={(k) => scroller.current?.zoomBy(k)}
             onMode={(mode) => setZoom({ mode, zoom: 1 })}
           />
+          {space !== 'none' && (
+            <IconButton
+              label={fit === 'sheet' ? 'Fit page width' : 'Show writing space'}
+              onClick={() => setZoom({ mode: fit === 'sheet' ? 'paper' : showSpace(), zoom: 1 })}
+            >
+              {fit === 'sheet' ? <FoldHorizontal /> : <UnfoldHorizontal />}
+            </IconButton>
+          )}
           <IconButton
             label="Find in this paper"
             className="hide-narrow"
@@ -707,12 +720,20 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
               }
               return (
                 <div className="menu">
-                  <Switch
-                    label="Writing margin"
-                    hint="Blank space beside each page"
-                    checked={margin > 0}
-                    onChange={setMargin}
-                  />
+                  <div className="menu-group">
+                    <b>Writing space beside the pages</b>
+                    <Segmented<SpaceSide>
+                      label="Writing space beside the pages"
+                      value={space}
+                      options={[
+                        { value: 'left', label: 'Left' },
+                        { value: 'both', label: 'Both' },
+                        { value: 'right', label: 'Right' },
+                        { value: 'none', label: 'Off' },
+                      ]}
+                      onChange={setSpace}
+                    />
+                  </div>
                   <MenuItem icon={<NotebookPen />} onClick={go(() => setDialog('note'))}>
                     Add a note page here
                   </MenuItem>
@@ -758,7 +779,7 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
               zoomMode={zoom.mode}
               zoom={zoom.zoom}
               onZoom={(mode, z) => setZoom({ mode, zoom: z })}
-              onScale={setScale}
+              onScale={(k, m) => setScale({ scale: k, fit: m })}
               initial={initial}
               onPosition={savePosition}
               selection={selection}
@@ -799,7 +820,7 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
                         />
                       ))}
                   {sheet.kind === 'note' && tool === 'read' && (
-                    <span className="note-tools" data-ui>
+                    <span className="note-tools" data-ui style={{ left: sheet.w * k - 54 }}>
                       <IconButton label="Delete this note page" onClick={() => void removeNotePage(sheet.id)}>
                         <Trash2 />
                       </IconButton>
@@ -940,7 +961,7 @@ function OpenPaper({ first, pdf, store, startAt, onExit }: OpenPaperProps) {
                 label="Copy text"
                 onClick={() => {
                   void copyText(passage.text).then((ok) =>
-                    toast(ok ? 'Text copied.' : 'Copying was not allowed.'),
+                    toast(ok ? 'Text copied.' : 'Copying was not allowed.', undefined, 2200),
                   )
                   clearPassage()
                 }}
@@ -1101,7 +1122,7 @@ function PageButton(p: { page: number; count: number; note: boolean; onGo: (page
 function ZoomMenu(p: {
   scale: number
   mode: ZoomMode
-  hasMargin: boolean
+  hasSpace: boolean
   onBy: (k: number) => void
   onMode: (m: ZoomMode) => void
 }) {
@@ -1134,7 +1155,7 @@ function ZoomMenu(p: {
           {(
             [
               ['paper', 'Fit page width'],
-              ...(p.hasMargin ? [['sheet', 'Fit page and margin'] as const] : []),
+              ...(p.hasSpace ? [['sheet', 'Fit page and writing space'] as const] : []),
               ['page', 'Fit whole page'],
             ] as const
           ).map(([m, label]) => (

@@ -56,7 +56,6 @@ export async function importPdf(file: File, folderId: Id | null = null): Promise
       status: 'to-read',
       important: false,
       takeaway: '',
-      margin: 0,
       position: null,
       trashedAt: null,
     }

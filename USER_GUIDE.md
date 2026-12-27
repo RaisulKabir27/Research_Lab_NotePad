@@ -44,9 +44,17 @@ The pencil writes. One finger scrolls, two fingers zoom. From top to bottom, the
 
 Colors are below the tools. The slanted line under them opens thickness, opacity and more colors. In half screen, the tools are at the bottom.
 
-**More room to write:** in the **…** menu, turn on **Writing margin** for blank space beside every page, or choose **Add a note page here** for a lined, grid, dotted or blank page.
+### Space beside the pages
 
-![Writing margin](docs/images/margin.png)
+Every page has blank space on its left and right for notes, arrows and questions. Write in it like on the page itself.
+
+![Writing space](docs/images/margin.png)
+
+- **Full screen:** the page and both spaces are visible.
+- **Half screen:** the page fills the window so that you can read it. Swipe sideways with one finger to reach the space, or tap the **two-arrows button** at the top to switch between page and space.
+- **Change it for one paper:** open **…** and choose Left, Both, Right or Off. Notes you already wrote always stay visible.
+- **Change the width:** in the library, tap the gear, then **Reading**.
+- **Still more room:** open **…** and choose **Add a note page here** for a lined, grid, dotted or blank page.
 
 If your stylus scrolls instead of writing, turn on **Settings, Reading, Draw with a finger**.
 

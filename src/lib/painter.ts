@@ -1,9 +1,9 @@
 import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { AnnotStore, SheetEvent } from './annotStore'
-import { clampRect, unionRects } from './geometry'
+import { clampRect, intersect, unionRects } from './geometry'
 import { annotBounds, drawAnnot, isHighlight } from './ink'
 import { getPage, releaseCanvas, renderPage, type PDFDocumentProxy, type RenderHandle } from './pdf'
-import { drawPaper, sheetH, sheetW, type SheetInfo } from './sheets'
+import { drawPaper, sheetBounds, type SheetInfo } from './sheets'
 import type { Annot, Rect } from './types'
 
 /** Safari refuses or drops canvases much larger than this. */
@@ -240,10 +240,9 @@ export class SheetPainter {
     const used = unionRects(annots.map(annotBounds))
     if (!used) return null
     const pad = 90
-    const all = clampRect(
+    const all = intersect(
       [used[0] - pad, used[1] - pad, used[2] + 2 * pad, used[3] + 2 * pad],
-      sheetW(this.sheet),
-      sheetH(this.sheet),
+      sheetBounds(this.sheet),
     )
     if (all[2] < 1 || all[3] < 1) return null
     if (all[2] * all[3] * this.needed ** 2 <= MAX_CANVAS_PIXELS) return all
@@ -260,7 +259,7 @@ export class SheetPainter {
     const used = unionRects(this.store.visible(this.sheet.id).filter(layer.wants).map(annotBounds))
     const r = layer.region
     if (!used || !r) return true
-    const u = clampRect(used, sheetW(this.sheet), sheetH(this.sheet))
+    const u = intersect(used, sheetBounds(this.sheet))
     return u[0] >= r[0] && u[1] >= r[1] && u[0] + u[2] <= r[0] + r[2] && u[1] + u[3] <= r[1] + r[3]
   }
 

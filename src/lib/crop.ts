@@ -190,6 +190,7 @@ export function snippetSheet(s: SnippetRec): SheetInfo {
     pageIndex: null,
     w: s.w,
     h: s.h,
+    ml: 0,
     mr: s.noteSide === 'right' ? s.noteSize : 0,
     mb: s.noteSide === 'below' ? s.noteSize : 0,
     paper: 'blank',

@@ -73,9 +73,9 @@ export async function importPaper(page: Page, file = SAMPLE) {
 export const tool = (page: Page, id: string) => page.locator(`[data-tool-button="${id}"]`).last()
 export const sheet = (page: Page, id: string): Locator => page.locator(`[data-sheet="${id}"]`)
 
-/** Screen position of a point given in PDF points from the top left of a sheet. */
+/** Screen position of a point given in PDF points from the top left of a page. Beside it, x is negative or large. */
 export async function at(page: Page, sheetId: string, points: Pt[], sheetWidth = 612): Promise<Pt[]> {
-  const box = (await sheet(page, sheetId).boundingBox())!
+  const box = (await sheet(page, sheetId).locator('.sheet-page').boundingBox())!
   const k = box.width / sheetWidth
   return points.map(([x, y]) => [box.x + x * k, box.y + y * k])
 }

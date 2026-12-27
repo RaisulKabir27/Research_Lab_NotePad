@@ -78,18 +78,33 @@ function Writing() {
         ]}
         onChange={(railSide) => updateSettings({ railSide })}
       />
-      <h3>Writing margin</h3>
+      <h3>Writing space beside the pages</h3>
       <Segmented
-        label="Width of the writing margin"
+        label="Writing space for new papers"
+        value={s.defaultSpace}
+        options={[
+          { value: 'left', label: 'Left' },
+          { value: 'both', label: 'Both sides' },
+          { value: 'right', label: 'Right' },
+          { value: 'none', label: 'Off' },
+        ]}
+        onChange={(defaultSpace) => updateSettings({ defaultSpace })}
+      />
+      <Segmented
+        label="Width of the writing space"
         value={String(s.marginWidth)}
         options={[
           { value: '0.35', label: 'Narrow' },
           { value: '0.5', label: 'Medium' },
           { value: '0.8', label: 'Wide' },
+          { value: '1.2', label: 'Extra wide' },
         ]}
         onChange={(v) => updateSettings({ marginWidth: Number(v) })}
       />
-      <p className="muted small">Used the next time you turn the margin on for a paper.</p>
+      <p className="muted small">
+        The side applies to papers you open for the first time. To change it for one paper, use the menu in
+        that paper. The width applies to every paper.
+      </p>
     </>
   )
 }
@@ -283,7 +298,10 @@ function Help() {
       <ul>
         <li>The pencil draws. One finger scrolls, two fingers zoom.</li>
         <li>Tap a tool again for its options: eraser type, shapes, crop around a shape.</li>
-        <li>For more room, turn on Writing margin or add a note page from the menu in a paper.</li>
+        <li>
+          Write in the space on either side of a page. In half screen, swipe sideways to reach it. The menu in
+          a paper also adds blank note pages.
+        </li>
       </ul>
       <h3>What leaves this device</h3>
       <p>

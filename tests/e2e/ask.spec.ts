@@ -230,6 +230,39 @@ test('crop around a shape hides what lies outside it', async ({ page }) => {
   expect(corner.inside).toBeGreaterThan(100)
 })
 
+test('a crop can include notes written beside the page', async ({ page }) => {
+  const pen = await Pencil.of(page)
+  await goToPage(page, 2)
+  await tool(page, 'pen').click()
+  await pen.draw(
+    await at(page, 'p1', [
+      [-200, 200],
+      [-150, 240],
+      [-100, 200],
+      [-60, 240],
+    ]),
+  )
+  await tool(page, 'crop').click()
+  await pen.draw(
+    await at(page, 'p1', [
+      [-250, 140],
+      [330, 310],
+    ]),
+  )
+  await page.getByRole('button', { name: 'Ask or write a note' }).click()
+  await expect(page.locator('[data-sheet="snippet"] img')).toBeVisible()
+  await page.getByRole('button', { name: 'Ask Claude' }).click()
+  await page.getByRole('button', { name: 'Copy picture' }).click()
+  await expect(page.getByText(/Picture copied/)).toBeVisible()
+  const bytes = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read()
+    return [...new Uint8Array(await (await item!.getType('image/png')).arrayBuffer())]
+  })
+  const png = PNG.sync.read(Buffer.from(bytes))
+  expect(count(png, isBlueInk)).toBeGreaterThan(300)
+  expect(count(png, (r, g, b) => r < 60 && g < 60 && b < 60)).toBeGreaterThan(1500)
+})
+
 test('copy a crop straight from the page', async ({ page }) => {
   const pen = await Pencil.of(page)
   await goToPage(page, 2)

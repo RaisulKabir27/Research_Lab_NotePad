@@ -35,11 +35,12 @@ import {
   isHighlight,
   LINE_HEIGHT,
   paintsOf,
+  rectPath,
   textLines,
   TEXT_FONT,
   type PathCmd,
 } from './ink'
-import { PAPER_COLOR, paperLines, type SheetInfo } from './sheets'
+import { PAPER_COLOR, paperLines, usedSpace, type SheetInfo, type Space } from './sheets'
 import type { Annot, SheetId, TextAnnot } from './types'
 
 export type PageChoice = { kind: 'all' } | { kind: 'marked' } | { kind: 'range'; pages: number[] }
@@ -62,31 +63,36 @@ interface Frame {
 
 /**
  * Work out where a displayed point is in the PDF's own coordinates, allowing for page rotation
- * and crop boxes, and widen the page when there is a writing margin on its right.
+ * and crop boxes, and widen the page when there is writing space beside it.
  */
 export function pageFrame(
   crop: [number, number, number, number],
   rotation: number,
   unit: number,
-  marginRight: number,
+  space: Space,
 ): Frame {
   let [x0, y0, x1, y1] = crop
-  const m = marginRight / unit
+  const left = space.left / unit
+  const right = space.right / unit
   const k = 1 / unit
   const r = ((rotation % 360) + 360) % 360
   let matrix: Matrix
   if (r === 90) {
     matrix = [0, k, k, 0, x0, y0]
-    y1 += m
+    y0 -= left
+    y1 += right
   } else if (r === 180) {
     matrix = [-k, 0, 0, k, x1, y0]
-    x0 -= m
+    x1 += left
+    x0 -= right
   } else if (r === 270) {
     matrix = [0, -k, -k, 0, x1, y1]
-    y0 -= m
+    y1 += left
+    y0 -= right
   } else {
     matrix = [k, 0, 0, -k, x0, y1]
-    x1 += m
+    x0 -= left
+    x1 += right
   }
   return { matrix, box: [x0, y0, x1, y1] }
 }
@@ -224,14 +230,13 @@ class MarkWriter {
   }
 }
 
-/** Is there anything written in the extra space beside the page? */
-export function usedMargin(sheet: SheetInfo, annots: Annot[]): number {
-  let right = sheet.w
-  for (const a of annots) {
-    const [x, , w] = annotBounds(a)
-    if (x + w > sheet.w + 2) right = Math.max(right, x + w + 8)
+/** Pages with notes beside them are exported with that writing space; other pages keep their size. */
+export function exportSpace(sheet: SheetInfo, annots: Annot[]): Space {
+  const used = usedSpace(sheet, annots)
+  return {
+    left: used.left && Math.max(used.left, sheet.ml),
+    right: used.right && Math.max(used.right, sheet.mr),
   }
-  return right > sheet.w ? Math.max(sheet.mr, right - sheet.w) : 0
 }
 
 export const isMarked = (sheet: SheetInfo, annots: Annot[]) =>
@@ -302,8 +307,8 @@ export async function exportAnnotatedPdf(input: ExportInput): Promise<Uint8Array
     } else {
       const page = pages[sheet.pageIndex!]
       if (!page) throw new ExportStructureError('Page count does not match')
-      const margin = usedMargin(sheet, annots)
-      if (annots.length || margin) {
+      const space = exportSpace(sheet, annots)
+      if (annots.length) {
         const c = page.getCropBox()
         const m = page.getMediaBox()
         const crop: [number, number, number, number] = [
@@ -314,8 +319,8 @@ export async function exportAnnotatedPdf(input: ExportInput): Promise<Uint8Array
         ]
         const unitObj = page.node.get(PDFName.of('UserUnit'))
         const unit = unitObj ? Number(unitObj.toString()) || 1 : 1
-        const { matrix, box } = pageFrame(crop, page.getRotation().angle, unit, margin)
-        if (margin) {
+        const { matrix, box } = pageFrame(crop, page.getRotation().angle, unit, space)
+        if (space.left || space.right) {
           const mx0 = Math.min(m.x, box[0])
           const my0 = Math.min(m.y, box[1])
           page.setMediaBox(
@@ -330,11 +335,8 @@ export async function exportAnnotatedPdf(input: ExportInput): Promise<Uint8Array
             pushGraphicsState(),
             concatTransformationMatrix(...matrix),
             setFillingRgbColor(1, 1, 1),
-            moveTo(sheet.w, 0),
-            lineTo(sheet.w + margin, 0),
-            lineTo(sheet.w + margin, sheet.h),
-            lineTo(sheet.w, sheet.h),
-            closePath(),
+            ...pathOps(rectPath([-space.left, 0, space.left, sheet.h])),
+            ...pathOps(rectPath([sheet.w, 0, space.right, sheet.h])),
             fill(),
             popGraphicsState(),
           )

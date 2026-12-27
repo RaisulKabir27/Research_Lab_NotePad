@@ -23,7 +23,7 @@ const paper = (id: string, over: Partial<DocRec> = {}): DocRec => ({
   status: 'reading',
   important: false,
   takeaway: '',
-  margin: 0,
+
   position: null,
   trashedAt: null,
   ...over,

@@ -32,9 +32,12 @@ export function TextEditor(props: {
   const [text, setText] = useState(ex?.text ?? '')
   const size = ex?.size ?? props.size
   const color = ex?.color ?? props.color
-  const x = ex?.x ?? clamp(draft.x, 0, Math.max(0, sheetW(sheet) - 60))
+  const right = sheet.w + sheet.mr
+  const x = ex?.x ?? clamp(draft.x, -sheet.ml, Math.max(-sheet.ml, right - 60))
   const y = ex?.y ?? clamp(draft.y - size * 0.6, 0, sheetH(sheet) - size)
-  const w = ex?.w ?? Math.min(Math.max(150, size * 14), sheetW(sheet) - x - 4)
+  // A note that starts in the left space stays there and does not run over the page.
+  const room = x < -64 ? -x - 6 : right - x - 4
+  const w = ex?.w ?? Math.min(Math.max(150, size * 14), room)
   const finished = useRef(false)
 
   // Safari opens the keyboard only if the box is focused during the tap itself.
@@ -136,7 +139,11 @@ export function SelectionBox(props: {
         className="float-bar"
         data-ui
         style={{
-          left: clamp(x * scale + (w * scale) / 2, 150, Math.max(150, sheetW(sheet) * scale - 150)),
+          left: clamp(
+            x * scale + (w * scale) / 2,
+            150 - sheet.ml * scale,
+            Math.max(150 - sheet.ml * scale, (sheet.w + sheet.mr) * scale - 150),
+          ),
           top: above ? y * scale - 62 : (y + h) * scale + 14,
         }}
       >
@@ -220,8 +227,8 @@ export function CropBox(props: {
     let x2 = x1 + d.rect[2]
     let y2 = y1 + d.rect[3]
     const min = 14 / scale
-    if (handle.includes('w')) x1 = clamp(x1 + dx, 0, x2 - min)
-    if (handle.includes('e')) x2 = clamp(x2 + dx, x1 + min, sheetW(sheet))
+    if (handle.includes('w')) x1 = clamp(x1 + dx, -sheet.ml, x2 - min)
+    if (handle.includes('e')) x2 = clamp(x2 + dx, x1 + min, sheet.w + sheet.mr)
     if (handle.includes('n')) y1 = clamp(y1 + dy, 0, y2 - min)
     if (handle.includes('s')) y2 = clamp(y2 + dy, y1 + min, sheetH(sheet))
     onChange([x1, y1, x2 - x1, y2 - y1])
@@ -229,12 +236,20 @@ export function CropBox(props: {
   const up = () => {
     drag.current = null
   }
+  const edge = sheet.ml * scale
+  const W = sheetW(sheet) * scale
+  const H = sheetH(sheet) * scale
   return (
     <>
-      <svg className="crop-shade" width={sheetW(sheet) * scale} height={sheetH(sheet) * scale} aria-hidden>
+      <svg
+        className="crop-shade"
+        style={{ left: -edge, width: W, height: H }}
+        viewBox={`${-edge} 0 ${W} ${H}`}
+        aria-hidden
+      >
         <path
           fillRule="evenodd"
-          d={`M0 0H${sheetW(sheet) * scale}V${sheetH(sheet) * scale}H0Z ${
+          d={`M${-edge} 0H${W - edge}V${H}H${-edge}Z ${
             lasso
               ? `M${lasso.map(([a, b]) => `${a * scale} ${b * scale}`).join('L')}Z`
               : `M${x * scale} ${y * scale}h${w * scale}v${h * scale}h${-w * scale}Z`

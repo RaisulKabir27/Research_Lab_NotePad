@@ -33,11 +33,13 @@ export type Tool =
 
 export interface SheetHit {
   sheetId: SheetId
-  /** The sheet's element, its top left corner on screen, its size in points, and pixels per point. */
+  /** The page's element and where its top left corner is on screen. */
   el: HTMLElement
   left: number
   top: number
-  w: number
+  /** How far one can write, in page points. The left writing space has negative x. */
+  minX: number
+  maxX: number
   h: number
   scale: number
 }
@@ -279,7 +281,7 @@ export class PointerController {
   private point(e: PointerEvent): Point {
     const h = this.hit!
     return {
-      x: round2(clamp((e.clientX - h.left) / h.scale, 0, h.w)),
+      x: round2(clamp((e.clientX - h.left) / h.scale, h.minX, h.maxX)),
       y: round2(clamp((e.clientY - h.top) / h.scale, 0, h.h)),
       p: e.pointerType === 'pen' && e.pressure > 0 ? Math.round(e.pressure * 100) / 100 : 0.5,
     }
@@ -344,7 +346,7 @@ export class PointerController {
       this.live.height = hh
     }
     if (this.live.parentElement !== h.el) h.el.append(this.live)
-    const x = Math.max(0, root.left - h.left)
+    const x = Math.max(h.minX * h.scale, root.left - h.left)
     const y = Math.max(0, root.top - h.top)
     Object.assign(this.live.style, {
       left: `${x}px`,

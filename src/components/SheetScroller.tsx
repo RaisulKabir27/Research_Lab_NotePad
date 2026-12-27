@@ -30,6 +30,8 @@ const GAP = 14
 const PAD = 12
 export const MIN_ZOOM = 0.25
 export const MAX_ZOOM = 6
+/** In narrower windows, a page with space on both sides would be too small to read. */
+const SPACE_FITS = 700
 
 interface Placed {
   sheet: SheetInfo
@@ -57,7 +59,7 @@ interface Anchor {
 }
 
 export interface ScrollerHandle {
-  scrollTo: (sheetId: SheetId, y?: number, x?: number) => void
+  scrollTo: (sheetId: SheetId, y?: number) => void
   zoomBy: (factor: number) => void
   position: () => { sheetId: SheetId; offset: number } | null
 }
@@ -71,7 +73,8 @@ export interface SheetScrollerProps {
   zoomMode: ZoomMode
   zoom: number
   onZoom: (mode: ZoomMode, zoom: number) => void
-  onScale?: (scale: number) => void
+  /** The scale in use, and which fit it came from. */
+  onScale?: (scale: number, mode: ZoomMode) => void
   initial?: { sheetId: SheetId; offset: number } | null
   onPosition?: (p: { sheetId: SheetId; offset: number }) => void
   selection: { sheetId: SheetId; ids: Id[] } | null
@@ -94,7 +97,11 @@ function fitScale(mode: ZoomMode, zoom: number, sheets: SheetInfo[], cw: number,
   if (!ref || cw < 10) return 1
   const paper = (cw - PAD * 2) / ref.w
   const sheet = (cw - PAD * 2) / sheetW(ref)
-  if (mode === 'page') return clamp(Math.min(sheet, (ch - PAD * 2) / sheetH(ref)), MIN_ZOOM, MAX_ZOOM)
+  if (mode === 'page') {
+    // A crop is fitted with its note area; a page is fitted by itself.
+    const across = ref.kind === 'snippet' ? sheet : paper
+    return clamp(Math.min(across, (ch - PAD * 2) / sheetH(ref)), MIN_ZOOM, MAX_ZOOM)
+  }
   return clamp(mode === 'sheet' ? sheet : paper, MIN_ZOOM, MAX_ZOOM)
 }
 
@@ -128,6 +135,13 @@ function layOut(sheets: SheetInfo[], scale: number, cw: number, ch: number): Lay
   return { placed, width, height: Math.max(total, ch), scale }
 }
 
+/** Horizontal scroll that shows the page itself: centered if it fits, otherwise from its left edge. */
+function pageLeft(p: Placed, cw: number): number {
+  const left = p.x + p.sheet.ml * p.k
+  const w = p.sheet.w * p.k
+  return w + PAD * 2 <= cw ? left - (cw - w) / 2 : left - PAD
+}
+
 export function SheetScroller(props: SheetScrollerProps) {
   const { sheets, store, pdf, tool, zoomMode, zoom, overlay, imageUrl = null } = props
   const rootRef = useRef<HTMLDivElement>(null)
@@ -143,7 +157,8 @@ export function SheetScroller(props: SheetScrollerProps) {
   const propsScale = useRef(0)
   const lastMode = useRef<ZoomMode | null>(null)
 
-  const scale = useMemo(() => fitScale(zoomMode, zoom, sheets, box.w, box.h), [zoomMode, zoom, sheets, box])
+  const mode = zoomMode !== 'auto' ? zoomMode : box.w >= SPACE_FITS ? 'sheet' : 'paper'
+  const scale = useMemo(() => fitScale(mode, zoom, sheets, box.w, box.h), [mode, zoom, sheets, box])
   const layout = useMemo(() => layOut(sheets, scale, box.w, box.h), [sheets, scale, box])
   const layoutRef = useRef(layout)
 
@@ -176,7 +191,7 @@ export function SheetScroller(props: SheetScrollerProps) {
     const x2 = Math.min(el.scrollLeft + el.clientWidth, p.x + p.w)
     const y2 = Math.min(el.scrollTop + el.clientHeight, p.y + p.h)
     if (x2 <= x1 || y2 <= y1) return null
-    return [(x1 - p.x) / p.k, (y1 - p.y) / p.k, (x2 - x1) / p.k, (y2 - y1) / p.k]
+    return [(x1 - p.x) / p.k - p.sheet.ml, (y1 - p.y) / p.k, (x2 - x1) / p.k, (y2 - y1) / p.k]
   }, [])
 
   const measureRange = useCallback(() => {
@@ -204,7 +219,7 @@ export function SheetScroller(props: SheetScrollerProps) {
     const p = placed.find((q) => q.y + q.h + GAP > cy) ?? placed[placed.length - 1]!
     anchor.current = {
       sheetId: p.sheet.id,
-      x: (el.scrollLeft + atX - p.x) / p.k,
+      x: (el.scrollLeft + atX - p.x) / p.k - p.sheet.ml,
       y: (cy - p.y) / p.k,
       atX,
       atY,
@@ -220,14 +235,13 @@ export function SheetScroller(props: SheetScrollerProps) {
     return { sheetId: p.sheet.id, offset: clamp((el.scrollTop - p.y) / p.h, 0, 1) }
   }, [])
 
-  const scrollTo = useCallback((sheetId: SheetId, y = 0, x?: number) => {
+  const scrollTo = useCallback((sheetId: SheetId, y = 0) => {
     const el = rootRef.current
     const l = layoutRef.current
     const p = l.placed.find((q) => q.sheet.id === sheetId)
     if (!el || !p) return
     // Show a little of what comes before the target, but stay on its page.
     el.scrollTop = p.y + Math.max(-PAD, y * p.k - el.clientHeight * 0.2)
-    if (x !== undefined) el.scrollLeft = p.x + x * p.k - el.clientWidth * 0.3
   }, [])
 
   // Keep the same words under the reader's eyes when the window, zoom or margin changes.
@@ -240,30 +254,28 @@ export function SheetScroller(props: SheetScrollerProps) {
       const init = latest.current.initial
       const p = init && layout.placed.find((q) => q.sheet.id === init.sheetId)
       if (p) el.scrollTop = init.offset ? p.y + p.h * init.offset : p.y - PAD
-      if (layout.width > el.clientWidth) {
-        const first = p ?? layout.placed[0]!
-        el.scrollLeft = first.x - PAD
-      }
+      el.scrollLeft = pageLeft(p ?? layout.placed[0]!, el.clientWidth)
     } else {
       const a = pinned.current ?? anchor.current
       const p = a && layout.placed.find((q) => q.sheet.id === a.sheetId)
       if (a && p) {
         el.scrollTop = p.y + a.y * p.k - a.atY
-        // "Fit page width" shows the page itself; the writing margin is a swipe to the right.
+        // These two fit the page itself; its writing space is a swipe to either side.
         const refit =
-          zoomMode === 'paper' && (lastMode.current !== zoomMode || propsScale.current !== layout.scale)
-        el.scrollLeft = refit ? p.x - PAD : p.x + a.x * p.k - a.atX
+          (mode === 'paper' || mode === 'page') &&
+          (lastMode.current !== mode || propsScale.current !== layout.scale)
+        el.scrollLeft = refit ? pageLeft(p, el.clientWidth) : p.x + (a.x + p.sheet.ml) * p.k - a.atX
       }
     }
     pinned.current = null
-    lastMode.current = zoomMode
-    if (propsScale.current !== layout.scale) {
+    if (propsScale.current !== layout.scale || lastMode.current !== mode) {
       propsScale.current = layout.scale
-      latest.current.onScale?.(layout.scale)
+      lastMode.current = mode
+      latest.current.onScale?.(layout.scale, mode)
     }
     recordAnchor()
     measureRange()
-  }, [layout, box, zoomMode, measureRange, recordAnchor])
+  }, [layout, box, mode, measureRange, recordAnchor])
 
   useEffect(() => {
     const el = rootRef.current!
@@ -321,7 +333,7 @@ export function SheetScroller(props: SheetScrollerProps) {
       if (p)
         pinned.current = {
           sheetId: p.sheet.id,
-          x: (contentX - p.x) / p.k,
+          x: (contentX - p.x) / p.k - p.sheet.ml,
           y: (contentY - p.y) / p.k,
           atX: clientX - r.left,
           atY: clientY - r.top,
@@ -345,14 +357,15 @@ export function SheetScroller(props: SheetScrollerProps) {
         const y = cy - r.top + root.scrollTop
         const p = l.placed.find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h)
         const el =
-          p && root.querySelector<HTMLElement>(`[data-sheet="${CSS.escape(p.sheet.id)}"] > .sheet-layers`)
+          p && root.querySelector<HTMLElement>(`[data-sheet="${CSS.escape(p.sheet.id)}"] .sheet-page`)
         if (!p || !el) return null
         return {
           sheetId: p.sheet.id,
           el,
-          left: r.left + p.x - root.scrollLeft,
+          left: r.left + p.x + p.sheet.ml * p.k - root.scrollLeft,
           top: r.top + p.y - root.scrollTop,
-          w: sheetW(p.sheet),
+          minX: -p.sheet.ml,
+          maxX: p.sheet.w + p.sheet.mr,
           h: sheetH(p.sheet),
           scale: p.k,
         }
@@ -475,7 +488,7 @@ const SheetView = memo(function SheetView(props: SheetViewProps) {
   const painter = useRef<SheetPainter | null>(null)
   const [drawn, setDrawn] = useState(false)
   const sheetRef = useRef(sheet)
-  const { w, h, mr, mb, paper, id, kind } = sheet
+  const { w, h, ml, mr, mb, paper, id, kind } = sheet
 
   useEffect(() => {
     sheetRef.current = sheet
@@ -503,7 +516,7 @@ const SheetView = memo(function SheetView(props: SheetViewProps) {
 
   useEffect(() => {
     painter.current?.setSheet(sheetRef.current)
-  }, [w, h, mr, mb, paper, store, pdf, imageUrl])
+  }, [w, h, ml, mr, mb, paper, store, pdf, imageUrl])
   useEffect(() => {
     painter.current?.setScale(scale)
   }, [scale, store, pdf, imageUrl])
@@ -519,15 +532,27 @@ const SheetView = memo(function SheetView(props: SheetViewProps) {
       role="group"
       aria-label={kind === 'pdf' ? `Page ${sheet.label}` : kind === 'note' ? sheet.label : 'Crop'}
     >
+      {ml > 0 && <div className="sheet-margin sheet-margin-left" style={{ width: ml * scale }} />}
       {mr > 0 && (
-        <div className="sheet-margin sheet-margin-right" style={{ left: w * scale, width: mr * scale }} />
+        <div
+          className="sheet-margin sheet-margin-right"
+          style={{ left: (ml + w) * scale, width: mr * scale }}
+        />
       )}
       {mb > 0 && (
         <div className="sheet-margin sheet-margin-below" style={{ top: h * scale, height: mb * scale }} />
       )}
-      <div ref={layerRef} className="sheet-layers" />
+      <div className="sheet-layers">
+        <div
+          ref={layerRef}
+          className="sheet-page"
+          style={{ left: ml * scale, width: w * scale, height: h * scale }}
+        />
+      </div>
       {!drawn && kind === 'pdf' && <span className="sheet-wait">{sheet.label}</span>}
-      {children}
+      <div className="sheet-over" style={{ left: ml * scale }}>
+        {children}
+      </div>
     </div>
   )
 })

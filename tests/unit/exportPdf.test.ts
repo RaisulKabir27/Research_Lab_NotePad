@@ -23,7 +23,7 @@ const box = (sheetId: string, x: number, y: number): Annot => ({
   width: 2,
   opacity: 1,
 })
-const doc = (pageSizes: [number, number][], margin = 0) => ({ pageSizes, margin }) as unknown as DocRec
+const doc = (pageSizes: [number, number][]) => ({ pageSizes }) as unknown as DocRec
 const note = (id: string, afterPage: number): NoteSheetRec => ({
   id,
   docId: 'd',
@@ -63,7 +63,7 @@ describe('page coordinates', () => {
         [c.x, c.y, c.x + c.width, c.y + c.height],
         p.getRotation().angle,
         unit,
-        0,
+        { left: 0, right: 0 },
       )
       for (const [x, y] of [
         [0, 0],
@@ -77,17 +77,60 @@ describe('page coordinates', () => {
     }
   })
 
-  it('puts the writing margin on the right as the reader sees it, whatever the rotation', async () => {
+  it('adds writing space to the sides as the reader sees them, whatever the rotation', async () => {
     const data = sample('odd-pages.pdf')
     const sizes = await sizesOf(data)
-    const sheets = buildSheets(doc(sizes, 0.5), [])
-    const marks = (id: string) => [box(id, sheets.find((s) => s.id === id)!.w + 20, 50)]
-    const out = await exportAnnotatedPdf({ original: data, sheets, marks, pages: { kind: 'all' } })
-    const after = await sizesOf(out.slice().buffer)
-    sizes.forEach(([w, h], i) => {
-      expect(after[i]![0]).toBeCloseTo(w + Math.round(w * 0.5), 0)
-      expect(after[i]![1]).toBeCloseTo(h, 0)
+    const sheets = buildSheets(doc(sizes), [], { side: 'both', width: 0.5 })
+    const w = (id: string) => sheets.find((s) => s.id === id)!.w
+    const widthsWith = async (marks: (id: string) => Annot[]) => {
+      const out = await exportAnnotatedPdf({ original: data, sheets, marks, pages: { kind: 'all' } })
+      return sizesOf(out.slice().buffer)
+    }
+    const both = await widthsWith((id) => [box(id, -100, 50), box(id, w(id) + 20, 50)])
+    const left = await widthsWith((id) => [box(id, -100, 50)])
+    const none = await widthsWith((id) => [box(id, 50, 50)])
+    sizes.forEach(([pw, ph], i) => {
+      const side = Math.round(pw * 0.5)
+      expect(both[i]![0]).toBeCloseTo(pw + 2 * side, 0)
+      expect(left[i]![0]).toBeCloseTo(pw + side, 0)
+      expect(none[i]![0]).toBeCloseTo(pw, 0)
+      expect(both[i]![1]).toBeCloseTo(ph, 0)
     })
+  })
+})
+
+describe('writing space', () => {
+  const size: [number, number][] = [
+    [600, 800],
+    [900, 600],
+  ]
+  const sides = (s: SheetInfo[]) => s.map((x) => [x.ml, x.mr])
+  it('is a share of each page on the chosen sides', () => {
+    expect(sides(buildSheets(doc(size), [], { side: 'both', width: 0.5 }))).toEqual([
+      [300, 300],
+      [450, 450],
+    ])
+    expect(sides(buildSheets(doc(size), [], { side: 'left', width: 0.5 }))).toEqual([
+      [300, 0],
+      [450, 0],
+    ])
+    expect(sides(buildSheets(doc(size), [], { side: 'none', width: 0.5 }))).toEqual([
+      [0, 0],
+      [0, 0],
+    ])
+  })
+  it('never hides notes, even when it is turned off or made narrower', () => {
+    const marks = (id: string) => (id === 'p0' ? [box(id, -200, 10), box(id, 700, 10)] : [])
+    const off = buildSheets(doc(size), [], { side: 'none', width: 0.5 }, marks)
+    expect(sides(off)).toEqual([
+      [209, 149],
+      [0, 0],
+    ])
+    const narrow = buildSheets(doc(size), [], { side: 'both', width: 0.1 }, marks)
+    expect(sides(narrow)).toEqual([
+      [209, 149],
+      [90, 90],
+    ])
   })
 })
 

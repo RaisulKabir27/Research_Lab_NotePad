@@ -67,7 +67,7 @@ try {
     run(
       async (id, w, pts) => {
         const root = [...document.querySelectorAll('.scroller')].pop()
-        const box = document.querySelector(`[data-sheet="${id}"]`).getBoundingClientRect()
+        const box = document.querySelector(`[data-sheet="${id}"] .sheet-page`).getBoundingClientRect()
         const k = box.width / w
         const send = (type, [x, y], pressure) => {
           const at = { clientX: box.x + x * k, clientY: box.y + y * k }
@@ -153,6 +153,20 @@ try {
   await wait('.textLayer span')
   check('page words can be selected', true)
 
+  // Messages must be small and stay clear of the tools. WebKit once stretched them over the whole page.
+  await run(async () => {
+    const l = document.querySelector('.textLayer span')
+    getSelection().selectAllChildren(l)
+    await new Promise((r) => setTimeout(r, 700))
+  })
+  await press('Copy text')
+  const msg = await run(async () => {
+    const t = document.querySelector('.toast').getBoundingClientRect()
+    return { h: t.height, top: t.top, bottom: t.bottom, window: innerHeight }
+  })
+  await shot('webkit-message')
+  check('messages are small', msg.h > 20 && msg.h < 90, JSON.stringify(msg))
+
   await press('Pen')
   await pen('p0', 612, [
     [100, 110],
@@ -174,7 +188,7 @@ try {
   const line = async (file, sheet, width, x1, x2, y) => {
     const png = PNG.sync.read(readFileSync(`test-results/${file}.png`))
     const box = await run(async (id) => {
-      const b = document.querySelector(`[data-sheet="${id}"]`).getBoundingClientRect()
+      const b = document.querySelector(`[data-sheet="${id}"] .sheet-page`).getBoundingClientRect()
       return [b.x, b.y, b.width, window.innerWidth]
     }, sheet)
     const px = png.width / box[3]
@@ -189,7 +203,9 @@ try {
   }
   const under = await line('webkit-reader', 'p0', 612, 76, 288, 157)
   check('words stay black under the highlighter', under.filter((c) => Math.max(...c) < 110).length > 25)
-  check('the highlighter is yellow', under.filter(([r, , b]) => r > 230 && b < 190).length > 100)
+  // Just under the letters, where nothing but the highlighter is drawn.
+  const below = await line('webkit-reader', 'p0', 612, 90, 280, 161.5)
+  check('the highlighter is yellow', below.filter(([r, , b]) => r > 230 && b < 190).length > 250)
   await press('Undo')
   check('undo', (await table('annots')).length === 1)
   await press('Redo')
@@ -204,7 +220,7 @@ try {
   await new Promise((r) => setTimeout(r, 500))
   const [sn] = await table('snippets')
   check('crop is saved with its picture', sn?.image > 20_000, JSON.stringify(sn)?.slice(0, 200))
-  await pen('snippet', sn.noteSide === 'right' ? sn.w + sn.noteSize : sn.w, [
+  await pen('snippet', sn.w, [
     [60, sn.h - 40],
     [120, sn.h - 80],
     [180, sn.h - 40],
