@@ -25,6 +25,7 @@ export type ImportResult = { kind: 'added' | 'duplicate' | 'restored'; doc: DocR
 export async function importPdf(file: File, folderId: Id | null = null): Promise<ImportResult> {
   const data = await file.arrayBuffer()
   const pdf = await openPdf(data)
+  let busy = false
   try {
     const hash = await sha256(data)
     const same = (await db.docs.toArray()).find((d) => !d.deleted && d.sha256 === hash)
@@ -59,18 +60,30 @@ export async function importPdf(file: File, folderId: Id | null = null): Promise
       position: null,
       trashedAt: null,
     }
-    const dataUrl = await makeCover(pdf).catch(() => null)
     await save(() =>
-      db.transaction('rw', db.docs, db.files, db.covers, async () => {
+      db.transaction('rw', db.docs, db.files, async () => {
         await db.files.put({ id: doc.id, data })
         await db.docs.put(doc)
-        if (dataUrl) await db.covers.put({ docId: doc.id, dataUrl })
       }),
     )
     noteChange()
+    // The paper is safe now. Its cover may take longer: browsers do not draw while the app is in the background.
+    busy = true
+    void addCover(doc.id, pdf).finally(() => void pdf.loadingTask.destroy())
     return { kind: 'added', doc }
   } finally {
-    void pdf.loadingTask.destroy()
+    if (!busy) void pdf.loadingTask.destroy()
+  }
+}
+
+/** Draw and save a paper's cover, unless it has one. */
+export async function addCover(docId: Id, pdf: PDFDocumentProxy): Promise<void> {
+  try {
+    if (await db.covers.get(docId)) return
+    const dataUrl = await makeCover(pdf)
+    if (dataUrl) await db.covers.put({ docId, dataUrl })
+  } catch {
+    // The library shows a blank cover, and it is tried again when the paper is opened.
   }
 }
 

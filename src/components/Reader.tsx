@@ -31,7 +31,7 @@ import { canvasBlob, createCrop, cropResolution, renderRegion } from '../lib/cro
 import { db } from '../lib/db'
 import { rectsOverlap, round2 } from '../lib/geometry'
 import { annotBounds, drawAnnots } from '../lib/ink'
-import { importPdf, indexText, patchDoc } from '../lib/library'
+import { addCover, importPdf, indexText, patchDoc } from '../lib/library'
 import {
   openPdf,
   pageLinks,
@@ -145,6 +145,7 @@ export function Reader({
           doc.status === 'to-read',
         ).catch(() => undefined)
         void indexText(doc, opened, () => gone)
+        void addCover(docId, opened)
       } catch (e) {
         if (!gone)
           setProblem(

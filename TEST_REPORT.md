@@ -7,7 +7,7 @@ Version 1.0.0, 27 December 2026.
 | Where                                                                               | Result                                                                           |
 | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Unit and component tests                                                            | 70 of 70 pass                                                                    |
-| Browser tests, Chromium 1243 with simulated pencil and fingers                      | 54 of 54 pass                                                                    |
+| Browser tests, Chromium 1243 with simulated pencil and fingers                      | 55 of 55 pass                                                                    |
 | Main workflow in WebKitGTK 2.52.6, the engine family that Safari uses               | 12 of 12 checks pass                                                             |
 | **A real iPad, Apple Pencil, Safari, the share sheet, the Claude and ChatGPT apps** | **Not tested.** None was available. See the [checklist](docs/IPAD_CHECKLIST.md). |
 
@@ -33,11 +33,12 @@ Pencil events on a page that already holds 1,500 strokes: 99% handled within 5 m
 | Unit test     | "Storage full" and "share cancelled" could be missed                         | Errors are recognised by name                               |
 | Browser test  | Pages wider than the rest ran off the screen                                 | They are drawn smaller to fit                               |
 | Looking at it | The palette covered the left margin; Share was below the fold in half screen | Palette docked; buttons moved up                            |
+| Live site     | An import waited until the app was on screen again if you switched away      | The paper is saved first, its cover is drawn later          |
 
 ## Not tested
 
 - Everything in the first table's last row.
-- Real Safari. WebKitGTK shares its engine but not Apple's touch, pencil, clipboard and sharing code.
+- Real Safari on Apple devices. WebKitGTK shares its engine but not Apple's touch, pencil, clipboard and sharing code.
 - Windows. The PC layout was tested in Chromium on Linux with a mouse and keyboard.
 - Very large libraries (gigabytes) and low-memory behavior on an iPad.
 

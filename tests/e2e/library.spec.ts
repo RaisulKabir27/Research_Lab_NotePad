@@ -61,6 +61,30 @@ test('explains files it cannot open, and keeps the good ones', async ({ page }) 
   await expect(page.locator('.paper')).toHaveCount(2)
 })
 
+test('an import finishes while the app is in the background, and the cover follows later', async ({
+  page,
+}) => {
+  // Browsers stop animation frames for hidden pages, and PDF pages are drawn in animation frames.
+  await page.addInitScript(() => {
+    const real = window.requestAnimationFrame.bind(window)
+    const w = window as unknown as { hiddenApp: boolean }
+    w.hiddenApp = true
+    window.requestAnimationFrame = (fn) => {
+      const wait = () => (w.hiddenApp ? void setTimeout(wait, 30) : void real(fn))
+      wait()
+      return 1
+    }
+  })
+  await openLibrary(page)
+  await page.getByTestId('import-input').setInputFiles([SAMPLE, 'samples/scanned-page.pdf'])
+  await expect(page.locator('.paper')).toHaveCount(2)
+  expect(await stored(page, 'files')).toHaveLength(2)
+  await expect(page.getByRole('button', { name: 'Import PDF' }).first()).toBeEnabled()
+  expect(await stored(page, 'covers')).toHaveLength(0)
+  await page.evaluate(() => ((window as unknown as { hiddenApp: boolean }).hiddenApp = false))
+  await expect(page.locator('.cover img')).toHaveCount(2)
+})
+
 test('importing the same paper again opens the one already here', async ({ page }) => {
   await openLibrary(page)
   await importPaper(page)
