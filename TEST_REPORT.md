@@ -17,6 +17,7 @@ Version 1.1.0, 27 December 2026.
 - **Reader:** page navigation, position after a restart, zoom, rotation and half screen, links and back, contents, bookmarks, find, scans, a 300-page paper with only nearby pages in memory.
 - **Writing:** strokes at the right place at every zoom and after a restart, finger scrolling without drawing, palm rejection, pinch, finger drawing, shapes and colors, both erasers, undo and redo, select, move, resize, typed notes, writing space on both sides, note pages, messages that stay clear of the tools, and papers from version 1.0 whose marks must not move.
 - **Asking:** crop, adjust, crop around a shape, handwriting, the exact picture and message, clipboard, share sheet (simulated: success, cancel, picture only), saved answers with equations, revisit list. The whole flow at 1180, 820, 585 and 375 points wide.
+- **Updating from 1.0.0 to 1.1.0:** the real 1.0.0 build with a marked-up paper was updated by tapping Update and by closing and opening the app. The paper stayed and the stored marks were identical. This was a one-time check in Chromium.
 - **Files:** exported PDFs opened with **Poppler**, a separate PDF program, and marks checked by pixel. Rotated, cropped and unusual pages. Text still searchable. Original byte-for-byte unchanged. Backup, restore on an empty device, merge both ways, damaged backups.
 - **App:** offline use, no request to any other address, installable, names and sizes of controls, dark theme, keyboard.
 
